@@ -1,0 +1,32 @@
+[package]
+name = "pixpress"
+version = "0.1.0"
+edition = "2021"
+authors = ["Salehefx"]
+description = "Turn images into beautiful PDFs"
+license = "MIT"
+build = "build.rs"
+
+[lib]
+name = "pixpress"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pixpress"
+path = "src/main.rs"
+
+[[bin]]
+name = "pixpress-cli"
+path = "src/bin/pixpress-cli.rs"
+
+[dependencies]
+eframe = { version = "0.29", features = ["persistence"] }
+image = "0.25"
+pdf-writer = "0.12"
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+strip = true
