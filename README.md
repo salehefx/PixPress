@@ -2,7 +2,7 @@
 
 A fast, native desktop app written in Rust that turns a pile of images into one polished PDF.
 
-Created by **Salehefx** · MIT License
+·MIT License
 
 ![made with Rust + egui](https://img.shields.io/badge/Rust-egui-ff8e54)
 
