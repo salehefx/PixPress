@@ -21,7 +21,7 @@ OPTIONS:
         --page <NAME>          a4, a3, a5, letter, legal, tabloid, auto   [default: a4]
         --orientation <NAME>   auto, portrait, landscape                  [default: auto]
         --fit <NAME>           fit, fill, stretch                         [default: fit]
-        --margin <MM>          Page margin in millimetres                 [default: 0]
+        --margin <MM>          Page margin in millimetres (0-40)          [default: 0]
         --quality <NAME>       original, high, balanced, small           [default: balanced]
         --no-optimize          Keep full resolution (no 300 DPI downscale)
     -h, --help                 Show this help
@@ -88,9 +88,13 @@ fn run() -> Result<(), String> {
                 }
             }
             "--margin" => {
-                settings.margin_mm = next_value(arg)?
+                let value = next_value(arg)?
                     .parse::<f32>()
                     .map_err(|_| "margin must be a number".to_owned())?;
+                if !value.is_finite() || !(0.0..=40.0).contains(&value) {
+                    return Err("margin must be a finite number between 0 and 40 mm".to_owned());
+                }
+                settings.margin_mm = value;
             }
             "--quality" => {
                 settings.quality = match next_value(arg)?.to_ascii_lowercase().as_str() {

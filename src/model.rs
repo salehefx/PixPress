@@ -202,6 +202,16 @@ impl Default for Settings {
     }
 }
 
+impl Settings {
+    /// Keep persisted or externally supplied values inside safe ranges.
+    pub fn sanitize(&mut self) {
+        if !self.margin_mm.is_finite() {
+            self.margin_mm = 0.0;
+        }
+        self.margin_mm = self.margin_mm.clamp(0.0, 40.0);
+    }
+}
+
 /// Geometry of one output page, in PDF points.
 /// `x`/`y` are measured from the bottom-left corner.
 #[derive(Debug, Clone, Copy)]
@@ -223,7 +233,12 @@ impl PagePlan {
 pub fn plan_page(img_w: u32, img_h: u32, settings: &Settings) -> PagePlan {
     let iw = img_w.max(1) as f32;
     let ih = img_h.max(1) as f32;
-    let margin = settings.margin_mm.clamp(0.0, 40.0) * PT_PER_MM;
+    let raw_margin = if settings.margin_mm.is_finite() {
+        settings.margin_mm
+    } else {
+        0.0
+    };
+    let margin = raw_margin.clamp(0.0, 40.0) * PT_PER_MM;
 
     let (mut pw, mut ph) = match settings.page.portrait_mm() {
         Some((w, h)) => (w * PT_PER_MM, h * PT_PER_MM),

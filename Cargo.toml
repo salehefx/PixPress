@@ -1,6 +1,6 @@
 [package]
 name = "pixpress"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 authors = ["Salehefx"]
 description = "Turn images into beautiful PDFs"
@@ -25,6 +25,9 @@ image = "0.25"
 pdf-writer = "0.12"
 rfd = "0.15"
 serde = { version = "1", features = ["derive"] }
+
+[build-dependencies]
+embed-resource = "3"
 
 [profile.release]
 opt-level = 2

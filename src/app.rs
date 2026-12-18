@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -94,10 +94,11 @@ impl PixPress {
     pub fn new(cc: &CreationContext<'_>) -> Self {
         theme::install_fonts(&cc.egui_ctx);
 
-        let settings = cc
+        let mut settings = cc
             .storage
             .and_then(|storage| eframe::get_value::<Settings>(storage, "settings"))
             .unwrap_or_default();
+        settings.sanitize();
         let dark = cc
             .storage
             .and_then(|storage| eframe::get_value::<bool>(storage, "dark"))
@@ -183,19 +184,25 @@ impl PixPress {
             return;
         };
         let mut finished = None;
-        while let Ok(event) = job.rx.try_recv() {
-            match event {
-                ExportEvent::Progress {
+        let mut disconnected = false;
+        loop {
+            match job.rx.try_recv() {
+                Ok(ExportEvent::Progress {
                     done,
                     total,
                     label,
-                } => {
+                }) => {
                     job.done = done;
                     job.total = total;
                     job.label = label;
                 }
-                other => {
+                Ok(other) => {
                     finished = Some(other);
+                    break;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    disconnected = true;
                     break;
                 }
             }
@@ -203,6 +210,13 @@ impl PixPress {
         if let Some(event) = finished {
             self.export = None;
             self.handle_export_event(event);
+        } else if disconnected {
+            self.export = None;
+            self.push_toast(
+                "Export stopped unexpectedly.".to_owned(),
+                ToastKind::Error,
+                None,
+            );
         }
     }
 
@@ -737,6 +751,7 @@ impl PixPress {
             .show(ctx, |ui| {
                 ScrollArea::vertical()
                     .auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
                     .show(ui, |ui| {
                         ui.label(RichText::new("Page setup").size(15.0).strong());
 
@@ -753,13 +768,12 @@ impl PixPress {
                                     );
                                 }
                             });
-                        if self.settings.page == PagePreset::Auto {
-                            ui.label(
-                                RichText::new(PagePreset::Auto.description())
-                                    .size(11.0)
-                                    .color(muted),
-                            );
-                        }
+                        let page_description = if self.settings.page == PagePreset::Auto {
+                            PagePreset::Auto.description()
+                        } else {
+                            ""
+                        };
+                        hint_line(ui, page_description, dark, 20.0);
 
                         field_label(ui, "Orientation", dark);
                         chip_row(
@@ -777,11 +791,7 @@ impl PixPress {
                             &FitMode::all().map(|option| (option, option.label())),
                             dark,
                         );
-                        ui.label(
-                            RichText::new(self.settings.fit.hint())
-                                .size(11.0)
-                                .color(muted),
-                        );
+                        hint_line(ui, self.settings.fit.hint(), dark, 20.0);
 
                         field_label(ui, "Margin", dark);
                         ui.add(
@@ -808,11 +818,7 @@ impl PixPress {
                                     );
                                 }
                             });
-                        ui.label(
-                            RichText::new(self.settings.quality.hint())
-                                .size(11.0)
-                                .color(muted),
-                        );
+                        hint_line(ui, self.settings.quality.hint(), dark, 32.0);
 
                         ui.add_space(8.0);
                         ui.checkbox(
@@ -2038,8 +2044,24 @@ fn summary_card(ui: &mut Ui, dark: bool, app: &PixPress) {
             ui.set_width(ui.available_width());
             summary_row(ui, "Pages", &app.items.len().to_string(), dark, muted);
             summary_row(ui, "Source", &human_bytes(app.total_bytes()), dark, muted);
-            summary_row(ui, "File", &app.default_pdf_name(), dark, muted);
         });
+}
+
+/// Fixed-height helper label so switching options doesn't resize the side panel
+/// and make the scroll handle jump around.
+fn hint_line(ui: &mut Ui, text: &str, dark: bool, height: f32) {
+    let width = ui.available_width();
+    ui.allocate_ui_with_layout(
+        vec2(width, height),
+        Layout::top_down(Align::Min),
+        |ui| {
+            ui.set_min_width(width);
+            ui.set_max_width(width);
+            if !text.is_empty() {
+                ui.label(RichText::new(text).size(11.0).color(theme::muted(dark)));
+            }
+        },
+    );
 }
 
 fn summary_row(ui: &mut Ui, label: &str, value: &str, dark: bool, muted: Color32) {

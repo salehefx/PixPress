@@ -5,11 +5,55 @@ use std::thread;
 
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
 use image::metadata::Orientation;
-use image::{DynamicImage, ImageDecoder, ImageReader};
+use image::{DynamicImage, ImageDecoder, ImageReader, Limits};
 
 pub const SUPPORTED_EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "jfif", "webp", "bmp", "gif", "tif", "tiff", "ico",
 ];
+
+/// Largest input file we are willing to read into memory.
+pub const MAX_IMAGE_FILE_BYTES: u64 = 512 * 1024 * 1024;
+/// Largest image side accepted by the decoder.
+pub const MAX_IMAGE_DIMENSION: u32 = 131_072;
+/// Largest decoded pixel count; keeps post-decode RGBA/RGB copies bounded.
+pub const MAX_IMAGE_PIXELS: u64 = 100_000_000;
+
+pub fn image_limits() -> Limits {
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_IMAGE_DIMENSION);
+    limits.max_image_height = Some(MAX_IMAGE_DIMENSION);
+    limits.max_alloc = Some(512 * 1024 * 1024);
+    limits
+}
+
+/// Read an image file, refusing files that are unreasonably large.
+pub fn read_image_file(path: &Path) -> Result<Vec<u8>, String> {
+    let metadata = std::fs::metadata(path).map_err(|err| err.to_string())?;
+    if metadata.len() > MAX_IMAGE_FILE_BYTES {
+        return Err(format!(
+            "file is too large ({} MB; limit is {} MB)",
+            metadata.len() / (1024 * 1024),
+            MAX_IMAGE_FILE_BYTES / (1024 * 1024)
+        ));
+    }
+    let bytes = std::fs::read(path).map_err(|err| err.to_string())?;
+    if bytes.len() as u64 > MAX_IMAGE_FILE_BYTES {
+        return Err("file is too large".to_owned());
+    }
+    Ok(bytes)
+}
+
+pub fn check_dimensions(decoder: &impl ImageDecoder) -> Result<(), String> {
+    let (width, height) = decoder.dimensions();
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels > MAX_IMAGE_PIXELS {
+        return Err(format!(
+            "image is too large ({width}×{height}; limit is {} megapixels)",
+            MAX_IMAGE_PIXELS / 1_000_000
+        ));
+    }
+    Ok(())
+}
 
 pub fn is_supported_image(path: &Path) -> bool {
     path.extension()
@@ -23,15 +67,17 @@ pub fn is_supported_image(path: &Path) -> bool {
 
 /// Decode an image, applying its EXIF orientation and handing back plain pixels.
 pub fn decode_image(path: &Path) -> Result<DynamicImage, String> {
-    let bytes = std::fs::read(path).map_err(|err| err.to_string())?;
+    let bytes = read_image_file(path)?;
     decode_image_bytes(&bytes)
 }
 
 pub fn decode_image_bytes(bytes: &[u8]) -> Result<DynamicImage, String> {
-    let reader = ImageReader::new(std::io::Cursor::new(bytes))
+    let mut reader = ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|err| err.to_string())?;
+    reader.limits(image_limits());
     let mut decoder = reader.into_decoder().map_err(|err| err.to_string())?;
+    check_dimensions(&decoder)?;
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     let mut img = DynamicImage::from_decoder(decoder).map_err(|err| err.to_string())?;
     img.apply_orientation(orientation);

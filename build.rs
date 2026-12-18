@@ -1,7 +1,9 @@
 //! Embeds the PixPress icon and version metadata into the Windows executable.
 //!
-//! Minimal rustup GNU toolchains ship `windres` without a C preprocessor, so we
-//! compile a tiny pass-through preprocessor with rustc and feed it to windres.
+//! MSVC builds use `embed-resource` to locate and run `rc.exe`.
+//! Minimal rustup GNU toolchains ship `windres` without a C preprocessor, so for
+//! GNU targets we compile a tiny pass-through preprocessor with rustc and feed
+//! it to windres.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -41,6 +43,20 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/icon.ico");
 
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        use embed_resource::CompilationResult;
+        match embed_resource::compile("assets/pixpress.rc", embed_resource::NONE) {
+            CompilationResult::Ok | CompilationResult::NotWindows => {}
+            CompilationResult::NotAttempted(reason) => println!(
+                "cargo:warning=could not find rc.exe ({reason}); building without an embedded icon"
+            ),
+            CompilationResult::Failed(reason) => println!(
+                "cargo:warning=rc.exe failed ({reason}); building without an embedded icon"
+            ),
+        }
         return;
     }
 

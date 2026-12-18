@@ -81,6 +81,14 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     style.spacing.button_padding = egui::vec2(12.0, 7.0);
     style.spacing.slider_width = 150.0;
     style.spacing.interact_size.y = 30.0;
+    // Solid, reserved scroll bars so they never float over controls or make the
+    // panel content shift sideways when they appear.
+    let mut scroll = egui::style::ScrollStyle::solid();
+    scroll.bar_width = 8.0;
+    scroll.bar_inner_margin = 2.0;
+    scroll.bar_outer_margin = 2.0;
+    scroll.handle_min_length = 24.0;
+    style.spacing.scroll = scroll;
     style.text_styles.insert(
         egui::TextStyle::Heading,
         FontId::proportional(22.0),
